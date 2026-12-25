@@ -51,6 +51,7 @@ input{width:20px;height:20px;accent-color:var(--red)}
     <summary>Select places</summary>
     <div class="list" id="list">
       <p id="ready" style="padding:6px 14px;font-size:.85rem"></p>
+      <button id="export" hidden style="margin:0 14px 8px">Download places.json</button>
       <label><input type="checkbox" id="all"><b>All places</b></label>
       <label><input type="checkbox" value="hospital"><span class="dot" style="--c:#DC143C">H</span>Hospital</label>
       <label><input type="checkbox" value="toilet"><span class="dot" style="--c:#6A3FA0">🚻</span>Public Toilet</label>
@@ -198,14 +199,21 @@ function searchAt(pos, note){
 /* Each section is downloaded once for the whole valley and saved on the phone */
 let loading = false, lastNote;
 const wait = ms => new Promise(done => setTimeout(done, ms));
-const pending = {}, memory = {};
+const pending = {}, memory = {}, shared = {};
+let lastError = "";
+/* If places.json is uploaded next to this page, every device uses it and skips the map server */
+const fileReady = fetch("places.json", {cache:"no-cache"})
+  .then(res => res.ok ? res.json() : {})
+  .then(data => Object.keys(CATS).forEach(k => { if (data[k]) { memory[k] = data[k]; shared[k] = true; } }))
+  .catch(() => {});
 function saved(k){
   if (memory[k]) return memory[k];
   try{ return memory[k] = JSON.parse(localStorage.getItem("pf-valley-" + k)); }catch(e){ return null; }
 }
 function showReady(){
   const n = Object.keys(CATS).filter(saved).length, all = Object.keys(CATS).length;
-  $("ready").textContent = n === all ? "✅ All places saved on this phone" : `Saving places: ${n} of ${all}…`;
+  $("ready").textContent = n === all ? "✅ All places saved on this phone" : `Saving places: ${n} of ${all}…` + (lastError ? " Server problem: " + lastError : "");
+  $("export").hidden = n < all;
 }
 async function ask(url, query, signal){
   const res = await fetch(url, {method:"POST", body:new URLSearchParams({data:query}), signal});
@@ -226,7 +234,11 @@ function download(k){          // asks both servers together and uses whichever 
         try{ localStorage.setItem("pf-valley-" + k, JSON.stringify(memory[k])); }catch(e){}
         showReady();
         return memory[k];
-      }catch(e){ console.warn(k, e); }
+      }catch(e){
+        console.warn(k, e);
+        lastError = e.errors ? e.errors.map(x => x.message).join(", ") : e.message;
+        showReady();
+      }
       finally{ clearTimeout(limit); stop.abort(); }
       if (round < 2) await wait(3000 * (round + 1));
     }
@@ -240,6 +252,7 @@ async function load(note){
   const failed = new Set();
   let k;
   while ((k = selected().find(x => !loaded.has(x) && !failed.has(x)))){
+    await fileReady;
     let data = saved(k);
     if (!data){ status("Loading " + CATS[k].name + "… (first time only)", true); data = await download(k); }
     if (data) draw(k, data.elements.filter(el => map.distance(center, el.center || el) <= RADIUS));
@@ -255,9 +268,11 @@ async function load(note){
 }
 /* Start saving as soon as the page opens; refresh copies older than a day */
 (async () => {
+  await fileReady;
   showReady();
   for (const k of Object.keys(CATS)){
     const data = saved(k);
+    if (shared[k]) continue;
     if (!data || Date.now() - data.time > 86400000){ await download(k); await wait(1000); }
   }
 })();
@@ -311,6 +326,14 @@ $("list").addEventListener("change", e => {
   startGPS();
   timer = setTimeout(load, 500);
 });
+$("export").onclick = () => {
+  const data = {};
+  Object.keys(CATS).forEach(k => data[k] = saved(k));
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(data)], {type:"application/json"}));
+  link.download = "places.json";
+  link.click();
+};
 $("retry").onclick = () => load();
 $("area").onclick = () => searchAt(map.getCenter());
 $("mine").onclick = () => {
