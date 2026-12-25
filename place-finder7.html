@@ -213,7 +213,9 @@ function saved(k){
 function showReady(){
   const n = Object.keys(CATS).filter(saved).length, all = Object.keys(CATS).length;
   $("ready").textContent = n === all ? "✅ All places saved on this phone" : `Saving places: ${n} of ${all}…` + (lastError ? " Server problem: " + lastError : "");
-  $("export").hidden = n < all;
+  const admin = location.hash === "#admin";
+  $("ready").hidden = n === all && !admin;
+  $("export").hidden = n < all || !admin;
 }
 async function ask(url, query, signal){
   const res = await fetch(url, {method:"POST", body:new URLSearchParams({data:query}), signal});
