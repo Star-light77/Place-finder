@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Place Finder</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.css">
+<style>
+/* Light tints of the Nepali flag colours: crimson and blue */
+:root{--red:#DC143C;--blue:#003893;--pink:#FFF0F3;--sky:#EEF3FF}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{display:flex;flex-direction:column;font:16px/1.5 system-ui,sans-serif;color:#1f2937;background:#fff}
+[hidden]{display:none!important}
+header{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:var(--pink);color:var(--red);border-bottom:4px solid var(--blue)}
+h1{font-size:1.35rem}
+header a{color:var(--blue);background:#fff;border:1px solid var(--blue);border-radius:6px;padding:5px 12px;text-decoration:none;font-size:.9rem}
+main{position:relative;flex:1;min-height:0}
+#map,#blank{position:absolute;inset:0}
+#map{z-index:1}
+#blank{z-index:2;background:#fff;display:flex;align-items:center;justify-content:center;text-align:center;padding:90px 24px 24px;font-size:1.15rem}
+.box{background:#fff;border:2px solid var(--blue);border-radius:10px;box-shadow:0 4px 12px #0000001a}
+button{font:inherit;font-weight:600;cursor:pointer;background:var(--sky);color:var(--blue);border:2px solid var(--blue);border-radius:8px;padding:8px 14px}
+#filters{position:absolute;z-index:1002;top:12px;left:12px;width:min(270px,calc(100% - 24px))}
+#filters summary{cursor:pointer;background:var(--sky);color:var(--blue);padding:10px 14px;font-weight:700;border-radius:8px}
+.list{max-height:55vh;overflow:auto}
+label{display:flex;align-items:center;gap:10px;padding:8px 14px;cursor:pointer;border-top:1px solid #e5e9f2}
+label:has(:checked){background:var(--pink)}
+input{width:20px;height:20px;accent-color:var(--red)}
+.dot{display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;border:2px solid var(--c);background:#fff;color:var(--c);font-weight:800;box-shadow:0 1px 4px #0004;flex:none}
+.leaflet-tooltip.name{font-weight:600;font-size:12px;max-width:150px;white-space:normal;width:max-content;text-align:center}
+.far .leaflet-tooltip.name{display:none}
+.here{background:none;border:0}
+.leaflet-tooltip.you{font-weight:700;color:#003893}
+#gps{position:absolute;z-index:1001;left:12px;right:12px;bottom:140px;margin:auto;width:fit-content;max-width:calc(100% - 24px);padding:8px 14px;border-color:var(--red);font-weight:600}
+#retry{position:absolute;z-index:1004;left:0;right:0;bottom:190px;margin:auto;width:fit-content}
+#mine{position:absolute;z-index:1000;right:12px;bottom:36px}
+#area{position:absolute;z-index:1000;left:12px;bottom:36px}
+#status{position:absolute;z-index:1003;left:12px;right:12px;bottom:92px;margin:auto;width:fit-content;padding:8px 14px}
+#status.busy::before{content:"";display:inline-block;width:14px;height:14px;margin-right:8px;border:3px solid #ddd;border-top-color:var(--red);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<header><h1>Place Finder</h1><a href="#">Back to Home</a><!-- put your portal address in href --></header>
+<main>
+  <div id="map"></div>
+  <div id="blank"><p>Please check at least one required place category from the top-left menu to load the GPS map.</p></div>
+  <details id="filters" class="box">
+    <summary>Select places</summary>
+    <div class="list" id="list">
+      <p id="ready" style="padding:6px 14px;font-size:.85rem"></p>
+      <label><input type="checkbox" id="all"><b>All places</b></label>
+      <label><input type="checkbox" value="hospital"><span class="dot" style="--c:#DC143C">H</span>Hospital</label>
+      <label><input type="checkbox" value="toilet"><span class="dot" style="--c:#6A3FA0">🚻</span>Public Toilet</label>
+      <label><input type="checkbox" value="park"><span class="dot" style="--c:#1E7B34">🌳</span>Public Park</label>
+      <label><input type="checkbox" value="parking"><span class="dot" style="--c:#003893">P</span>Parking Spot</label>
+      <label><input type="checkbox" value="library"><span class="dot" style="--c:#8B5A2B">📚</span>Library</label>
+      <label><input type="checkbox" value="bus"><span class="dot" style="--c:#C45500">🚌</span>Major Bus Stop</label>
+      <label><input type="checkbox" value="water"><span class="dot" style="--c:#00798C">💧</span>Public Drinking Place</label>
+    </div>
+  </details>
+  <button id="area" hidden>Search This Map Area</button>
+  <div id="gps" class="box" role="alert" hidden></div>
+  <button id="retry" hidden>Retry loading</button>
+  <button id="mine" hidden>📍 My location</button>
+  <div id="status" class="box" role="status" hidden></div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js"></script>
+<script>
+"use strict";
+const KATHMANDU = [27.7172, 85.3240], RADIUS = 5000;
+const SERVERS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
+const VALLEY = [[27.55, 85.18], [27.82, 85.57]];   // Kathmandu Valley: [south, west], [north, east]
+const inValley = p => L.latLngBounds(VALLEY).contains(p);
+/* ---------- Data checking (edit these lists after checking places on the ground) ---------- */
+/* Names that are clearly some other kind of business */
+const JUNK = /consult|abroad|overseas|visa|manpower|recruit|travels|tours|trek|hotel|restaurant/i;
+/* For these sections the place must have a name */
+const NEEDS_NAME = ["hospital","library","park","bus"];
+/* Wrong or closed places: add the ID shown in the place's popup, e.g. "node/12345" */
+const REMOVED = [];
+/* Officially verified places. If a section has IDs here, ONLY those are shown, e.g. hospital:["way/123"] */
+const VERIFIED = {};
+function trusted(k, el){
+  const t = el.tags, id = el.type + "/" + el.id, names = [t["name:en"], t.name].filter(Boolean).join(" ");
+  if (REMOVED.includes(id)) return false;
+  if (VERIFIED[k]) return VERIFIED[k].includes(id);
+  if (Object.keys(t).some(key => /^(disused|abandoned|demolished|razed|was|closed|construction|proposed)(:|$)/.test(key) && t[key] !== "no")) return false;
+  if (/closed|demolished/i.test(names) || /^(closed|off)$/.test(t.opening_hours || "")) return false;
+  if (/^(private|no|customers)$/.test(t.access || "")) return false;
+  if (NEEDS_NAME.includes(k) && !names) return false;
+  if (k !== "bus" && JUNK.test(names)) return false;
+  if (k === "library" && !/library|pustakalaya|पुस्तकालय/i.test(names)) return false;
+  return true;
+}
+const CATS = {
+  hospital:{name:"Hospital", tags:[["amenity","hospital"]]},
+  toilet:{name:"Public Toilet", tags:[["amenity","toilets"]]},
+  park:{name:"Public Park", tags:[["leisure","park"]]},
+  parking:{name:"Parking Spot", tags:[["amenity","parking"]]},
+  library:{name:"Library", tags:[["amenity","library"]]},
+  bus:{name:"Major Bus Stop", tags:[["highway","bus_stop"],["amenity","bus_station"]]},
+  water:{name:"Public Drinking Place", tags:[["amenity","drinking_water"]]}
+};
+/* Hospital rule: the name must say it is a hospital, and must not be another kind of place */
+const IS_HOSPITAL = /hospital|teaching|medical college|अस्पताल/i;
+const NOT_HOSPITAL = /clinic|ash?ram|आश्रम|क्लिनिक|poly ?clinic|dental|pharma|diagnostic|laborator|health ?post|veterinary|animal|pet |rehab|old age|ayurved|homeo/i;
+
+const $ = id => document.getElementById(id);
+const boxes = [...document.querySelectorAll("#list input[value]")];
+const selected = () => boxes.filter(b => b.checked).map(b => b.value);
+let map, userPos, me, circle, center, watching = false, moved = false, controller, timer;
+const layers = {}, loaded = new Set();
+
+function status(text, busy){
+  $("status").textContent = text || "";
+  $("status").className = busy ? "box busy" : "box";
+  $("status").hidden = !text;
+}
+
+/* Base map without shop or hotel labels, with English names */
+async function baseMap(){
+  try{
+    const style = await (await fetch("https://tiles.openfreemap.org/styles/positron")).json();
+    style.layers = style.layers.filter(l => l["source-layer"] !== "poi");
+    style.layers.forEach(l => {
+      if (l.layout && l.layout["text-field"] && !/shield/.test(l.id))
+        l.layout["text-field"] = ["coalesce", ["get","name_en"], ["get","name:latin"]];
+    });
+    L.maplibreGL({style, attribution:'OpenFreeMap © OpenMapTiles, data © OpenStreetMap contributors'}).addTo(map);
+  }catch(e){
+    status("Background map could not load. Check your internet and refresh.");
+  }
+}
+
+function initMap(){
+  if (map) return;
+  map = L.map("map", {zoomControl:false, minZoom:12, maxZoom:19, maxBounds:VALLEY, maxBoundsViscosity:1}).setView(KATHMANDU, 15);
+  L.control.zoom({position:"topright"}).addTo(map);
+  Object.keys(CATS).forEach(k => layers[k] = L.layerGroup());
+  map.on("dragstart", () => moved = true);
+  map.on("zoomend", () => $("map").classList.toggle("far", map.getZoom() < 15));
+  map.on("moveend", () => $("area").hidden = !(center && selected().length && map.distance(map.getCenter(), center) > 1500));
+  baseMap();
+}
+
+/* Follow the device's live position */
+let watchId;
+const gpsNote = text => { $("gps").textContent = text || ""; $("gps").hidden = !text; };
+function startGPS(quiet){          // quiet: show the pin without moving the map
+  if (watching) return;
+  watching = true;
+  $("mine").hidden = false;
+  if (!/^https:$/.test(location.protocol) && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname))
+    return noGPS("The browser cannot ask for location because this page is not on an https:// website (address starts with " + location.protocol + "//).");
+  if (!navigator.geolocation) return noGPS("This browser does not support location.");
+  gpsNote("Finding your location…");
+  watchId = navigator.geolocation.watchPosition(p => {
+    const first = !userPos;
+    userPos = [p.coords.latitude, p.coords.longitude];
+    if (!me){
+      circle = L.circle(userPos, {radius:p.coords.accuracy, weight:1, color:"#e60000"}).addTo(map);
+      me = L.marker(userPos, {zIndexOffset:2000, icon:L.divIcon({html:'<svg width="40" height="52" viewBox="0 0 40 52"><path d="M20 51C8 33 2 27 2 19a18 18 0 0 1 36 0c0 8-6 14-18 32z" fill="#e60000" stroke="#fff" stroke-width="3"/><circle cx="20" cy="19" r="7" fill="#fff"/></svg>', className:"here", iconSize:[40,52], iconAnchor:[20,51]})})
+        .bindTooltip("You are here", {permanent:true, direction:"top", offset:[0,-52], className:"you"}).addTo(map);
+    }
+    me.setLatLng(userPos); circle.setLatLng(userPos).setRadius(p.coords.accuracy);
+    if (!inValley(userPos)) gpsNote("Your device is outside the Kathmandu Valley, so your red pin is not shown.");
+    else {
+      gpsNote(p.coords.accuracy > 500 ? "Your location is only approximate. Turn on GPS / precise location." : "");
+      if (!quiet && first || !quiet && map.distance(center, userPos) > 1000 && !moved) searchAt(userPos);
+    }
+    if (first && !inValley(userPos) && !center) searchAt(KATHMANDU);
+  }, e => {
+    if (e.code !== 1 && userPos) return;
+    noGPS(e.code === 1 ? "Location is blocked. Allow it in your browser and phone settings." : "Could not get a GPS signal.");
+  }, {enableHighAccuracy:true, timeout:20000, maximumAge:0});
+}
+function noGPS(message){
+  navigator.geolocation && navigator.geolocation.clearWatch(watchId);
+  watching = false;
+  gpsNote(message + " This is central Kathmandu, not your position. Tap My location to retry.");
+  if (!center) searchAt(KATHMANDU);
+}
+
+function searchAt(pos, note){
+  center = L.latLng(pos);
+  loaded.clear();
+  Object.values(layers).forEach(l => l.clearLayers());
+  map.setView(center, 15);
+  $("area").hidden = true;
+  load(note);
+}
+
+/* Each section is downloaded once for the whole valley and saved on the phone */
+let loading = false, lastNote;
+const wait = ms => new Promise(done => setTimeout(done, ms));
+const pending = {}, memory = {};
+function saved(k){
+  if (memory[k]) return memory[k];
+  try{ return memory[k] = JSON.parse(localStorage.getItem("pf-valley-" + k)); }catch(e){ return null; }
+}
+function showReady(){
+  const n = Object.keys(CATS).filter(saved).length, all = Object.keys(CATS).length;
+  $("ready").textContent = n === all ? "✅ All places saved on this phone" : `Saving places: ${n} of ${all}…`;
+}
+async function ask(url, query, signal){
+  const res = await fetch(url, {method:"POST", body:new URLSearchParams({data:query}), signal});
+  if (!res.ok) throw new Error(res.status);
+  const data = await res.json();
+  if (data.remark && /error|timed out/i.test(data.remark)) throw new Error(data.remark);
+  return data.elements;
+}
+function download(k){          // asks both servers together and uses whichever answers first
+  return pending[k] || (pending[k] = (async () => {
+    const query = "[out:json][timeout:25];(" + CATS[k].tags.map(([a,b]) =>
+      `nwr["${a}"="${b}"](${VALLEY.flat()});`).join("") + ");out center;";
+    for (let round = 0; round < 3; round++){
+      const stop = new AbortController(), limit = setTimeout(() => stop.abort(), 30000);
+      try{
+        const elements = await Promise.any(SERVERS.map(url => ask(url, query, stop.signal)));
+        memory[k] = {time:Date.now(), elements};
+        try{ localStorage.setItem("pf-valley-" + k, JSON.stringify(memory[k])); }catch(e){}
+        showReady();
+        return memory[k];
+      }catch(e){ console.warn(k, e); }
+      finally{ clearTimeout(limit); stop.abort(); }
+      if (round < 2) await wait(3000 * (round + 1));
+    }
+    return null;
+  })().finally(() => delete pending[k]));
+}
+async function load(note){
+  if (note) lastNote = note;
+  if (loading || !center) return;
+  loading = true; $("retry").hidden = true;
+  const failed = new Set();
+  let k;
+  while ((k = selected().find(x => !loaded.has(x) && !failed.has(x)))){
+    let data = saved(k);
+    if (!data){ status("Loading " + CATS[k].name + "… (first time only)", true); data = await download(k); }
+    if (data) draw(k, data.elements.filter(el => map.distance(center, el.center || el) <= RADIUS));
+    else failed.add(k);
+  }
+  loading = false;
+  const none = selected().filter(x => loaded.has(x) && !layers[x].getLayers().length).map(x => CATS[x].name);
+  if (failed.size && selected().length){
+    status("Could not load: " + [...failed].map(x => CATS[x].name).join(", "));
+    $("retry").hidden = false;
+  } else status(selected().length ? (lastNote || (none.length ? "None found within 5 km: " + none.join(", ") : "")) : "");
+  lastNote = "";
+}
+/* Start saving as soon as the page opens; refresh copies older than a day */
+(async () => {
+  showReady();
+  for (const k of Object.keys(CATS)){
+    const data = saved(k);
+    if (!data || Date.now() - data.time > 86400000){ await download(k); await wait(1000); }
+  }
+})();
+
+function draw(k, elements){
+  const cat = CATS[k], dot = document.querySelector(`input[value="${k}"] + .dot`).outerHTML;
+  layers[k].clearLayers();
+  elements.forEach(el => {
+    const t = el.tags || {};
+    if (!cat.tags.some(([a,b]) => t[a] === b)) return;
+    const all = [t["name:en"], t.name].filter(Boolean).join(" ");
+    if (k === "hospital" && (!IS_HOSPITAL.test(all) || NOT_HOSPITAL.test(all) || t.healthcare === "clinic")) return;
+    if (!trusted(k, el)) return;
+    const name = t["name:en"] || (/[\u0900-\u097F]/.test(t.name || "") ? "" : t.name) || cat.name;
+    const p = el.center || el;
+    const box = document.createElement("div"), title = document.createElement("b"), link = document.createElement("a");
+    title.textContent = name;
+    link.textContent = "Get Directions"; link.target = "_blank"; link.rel = "noopener";
+    link.href = `https://www.openstreetmap.org/directions?to=${p.lat}%2C${p.lon}`;
+    link.onclick = () => { if (userPos) link.href = `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${userPos}%3B${p.lat}%2C${p.lon}`; };
+    const far = document.createElement("div");
+    const info = document.createElement("small"), report = document.createElement("a");
+    info.textContent = VERIFIED[k] ? "" : "Not officially verified. ID: " + el.type + "/" + el.id;
+    report.textContent = "Report wrong or closed place"; report.target = "_blank"; report.rel = "noopener";
+    report.href = `https://www.openstreetmap.org/note/new#map=19/${p.lat}/${p.lon}`;
+    box.append(title, document.createElement("br"), cat.name, far, link, document.createElement("br"), info, document.createElement("br"), report);
+    const label = document.createElement("span"); label.textContent = name;
+    L.marker([p.lat, p.lon], {icon:L.divIcon({className:"", html:dot, iconSize:[30,30]})})
+      .bindTooltip(label, {permanent:true, direction:"bottom", offset:[0,14], className:"name"})
+      .bindPopup(box)
+      .on("popupopen", () => { if (!userPos) startGPS(true); })
+      .on("popupopen", () => far.textContent = userPos ? (map.distance(userPos, [p.lat, p.lon]) / 1000).toFixed(1) + " km from you (straight line)" : "")
+      .addTo(layers[k]);
+  });
+  loaded.add(k);
+}
+
+$("list").addEventListener("change", e => {
+  if (e.target.id === "all") boxes.forEach(b => b.checked = e.target.checked);
+  const sel = selected();
+  $("all").checked = sel.length === boxes.length;
+  $("blank").hidden = sel.length > 0;
+  clearTimeout(timer);
+  if (!sel.length){
+    $("retry").hidden = true;
+    $("area").hidden = true;
+    return status();
+  }
+  initMap();
+  Object.keys(layers).forEach(k => sel.includes(k) ? layers[k].addTo(map) : layers[k].remove());
+  startGPS();
+  timer = setTimeout(load, 500);
+});
+$("retry").onclick = () => load();
+$("area").onclick = () => searchAt(map.getCenter());
+$("mine").onclick = () => {
+  moved = false;
+  if (userPos && inValley(userPos)) map.setView(userPos, 16);
+  else { startGPS(); }
+};
+</script>
+</body>
+</html>
