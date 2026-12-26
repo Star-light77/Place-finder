@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emergency Services | Nepal</title>
+<style>
+:root{--red:#DC143C;--blue:#003893;--ink:#14213d;--pale:#f3f6fc}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",Roboto,Arial,sans-serif;background:var(--pale);color:var(--ink)}
+header{background:var(--red);color:#fff;border-bottom:8px solid var(--blue);padding:16px}
+.wrap{max-width:760px;margin:auto}
+header a{color:#fff;display:inline-block;padding:6px 0}
+h1{margin:8px 0 4px;font-size:1.8rem}
+header p{margin:0}
+main{max-width:760px;margin:auto;padding:16px}
+h2{font-size:1.15rem;color:var(--blue);margin:24px 0 10px}
+a.call{text-decoration:none}
+.big{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.big a{background:var(--blue);color:#fff;border-radius:14px;padding:18px 10px;text-align:center}
+.big a:first-child,.big a:nth-child(3){background:var(--red)}
+.big b{display:block;font-size:2.6rem;line-height:1.1}
+.big span{font-size:1.05rem}
+button,input{font:inherit;width:100%;padding:13px;border-radius:10px;border:2px solid var(--blue)}
+button{background:#fff;color:var(--blue);font-weight:700;margin-top:12px;cursor:pointer}
+#where{margin:8px 0 0}
+ul{list-style:none;margin:0;padding:0;background:#fff;border-radius:12px;border:1px solid #cfd8ea}
+li+li{border-top:1px solid #e3e8f3}
+li a{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px;color:var(--ink)}
+li b{color:#fff;background:var(--blue);border-radius:8px;padding:6px 0;min-width:76px;text-align:center;font-size:1.15rem}
+a:focus-visible,button:focus-visible{outline:4px solid #ffbf00;outline-offset:2px}
+footer{font-size:.9rem;margin-top:20px;border-left:5px solid var(--red);padding:4px 12px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <a href="index.html">‹ Back to home</a>
+  <!-- Put the official emblem image here -->
+  <h1>Emergency services</h1>
+  <p>Tap a number to call.</p>
+</div></header>
+<main>
+  <div class="big">
+    <a class="call" href="tel:100"><b>100</b><span>🚓 Police</span></a>
+    <a class="call" href="tel:102"><b>102</b><span>🚑 Ambulance</span></a>
+    <a class="call" href="tel:101"><b>101</b><span>🚒 Fire</span></a>
+    <a class="call" href="tel:1234"><b>1234</b><span>🌊 Disaster</span></a>
+  </div>
+  <button id="locate">📍 Show my location to tell the operator</button>
+  <p id="where" role="status"></p>
+  <h2>Find another service</h2>
+  <input id="search" type="search" placeholder="Type a word, like child or flood" aria-label="Search services">
+  <div id="list"></div>
+  <p id="none" hidden>No service found. For urgent help, call Police on 100.</p>
+  <footer>Numbers may depend on your network and area. If a number does not connect, contact the nearest police station or emergency authority.</footer>
+</main>
+<script>
+const groups={
+ "Police and security":[["Traffic support",103],["Tourist police",1144],["Armed Police Force",1114],["Nepal Army (Kathmandu Valley)",105],["Military police (Nepal Army)",106],["Anti-Human Trafficking Bureau",1177]],
+ "Health":[["Health hotline",1115],["Mental health and crisis (Patan Hospital)",1166]],
+ "Women and children":[["Women helpline",1145],["Child helpline (CWIN)",1098],["Missing child",104]],
+ "Disaster and weather":[["Flood and weather information",1155],["Army search and rescue",1191]],
+ "Government help and complaints":[["Hello Sarkar (public complaints)",1111],["Ministry of Home Affairs",1112],["Anti-corruption (CIAA)",107],["National ID and civil registration",1147]]
+};
+const list=document.getElementById('list');
+for(const [title,items] of Object.entries(groups)){
+  list.insertAdjacentHTML('beforeend',`<section><h2>${title}</h2><ul>${items.map(([n,num])=>`<li><a class="call" href="tel:${num}"><span>${n}</span><b>${num}</b></a></li>`).join('')}</ul></section>`);
+}
+document.getElementById('search').addEventListener('input',e=>{
+  const q=e.target.value.trim().toLowerCase();let found=0;
+  list.querySelectorAll('section').forEach(s=>{
+    let n=0;
+    s.querySelectorAll('li').forEach(li=>{
+      li.hidden=!(li.textContent+s.querySelector('h2').textContent).toLowerCase().includes(q);
+      if(!li.hidden)n++;
+    });
+    s.hidden=!n;found+=n;
+  });
+  document.getElementById('none').hidden=found>0;
+});
+document.getElementById('locate').addEventListener('click',()=>{
+  const out=document.getElementById('where');
+  const help=' Meanwhile, tell the operator your area and a nearby landmark.';
+  const fail=e=>out.textContent=(e&&e.code===1
+    ?'Location is blocked. Tap the icon beside the web address, allow Location, then press the button again.'
+    :'Could not find you. Turn on your phone\u2019s Location (GPS) and try again.')+help;
+  if(location.protocol!=='https:')return out.textContent='Location works only when this page is opened from its https web address, not from a downloaded file.'+help;
+  if(!navigator.geolocation)return out.textContent='This browser cannot share location.'+help;
+  out.textContent='Finding your location…';
+  navigator.geolocation.getCurrentPosition(p=>{
+    const a=p.coords.latitude.toFixed(5),o=p.coords.longitude.toFixed(5);
+    out.innerHTML=`Latitude <b>${a}</b>, longitude <b>${o}</b> (within about ${Math.round(p.coords.accuracy)} m). <a href="https://www.openstreetmap.org/?mlat=${a}&mlon=${o}#map=17/${a}/${o}" target="_blank" rel="noopener">See on map</a>`;
+  },fail,{enableHighAccuracy:true,timeout:10000});
+});
+</script>
+</body>
+</html>
