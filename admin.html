@@ -1,0 +1,66 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Publish notice</title><style>*{box-sizing:border-box}body{margin:0;font-family:"Segoe UI",Roboto,Arial,sans-serif;background:#f3f6fc;color:#14213d}header{background:#DC143C;color:#fff;border-bottom:8px solid #003893;padding:16px}header a{color:#fff}h1{margin:8px 0 0;font-size:1.7rem}main{max-width:760px;margin:auto;padding:16px}input,textarea,button{font:inherit;width:100%;padding:12px;border-radius:10px;border:2px solid #003893;margin:6px 0}button{background:#003893;color:#fff;font-weight:700;cursor:pointer}article,details{background:#fff;border:1px solid #cfd8ea;border-radius:12px;padding:14px;margin:10px 0}summary{cursor:pointer;font-weight:700}small{display:block;color:#4a5670;font-weight:400;margin-bottom:4px}p{line-height:1.5;overflow-wrap:anywhere}</style></head><body>
+<header><a href="notices.html">‹ View notice page</a><h1>Official notice dashboard</h1></header>
+<main>
+<input id="key" type="password" placeholder="Secret publishing key (GitHub token)" autocomplete="off">
+<form id="f">
+<input id="office" placeholder="Office name" required>
+<input id="title" placeholder="Notice title" required>
+<textarea id="body" rows="5" placeholder="Notice text" required></textarea>
+<input id="link" type="url" placeholder="Official link (optional, https://)">
+<button id="pub">Publish notice</button>
+</form>
+<p id="msg" role="status"></p>
+<button id="load" type="button">Show published notices (to delete)</button>
+<div id="list"></div>
+</main>
+<script>
+const API='https://api.github.com/repos/Star-light77/Place-finder/contents/notices.json';
+const $=id=>document.getElementById(id);
+async function call(opt={}){
+  const key=$('key').value.trim();
+  if(!key)throw Error('Enter the secret key first.');
+  const r=await fetch(API,{...opt,cache:'no-store',headers:{Authorization:'Bearer '+key,Accept:'application/vnd.github+json'}});
+  if(!r.ok)throw Error(r.status===401?'Wrong or expired key.':r.status===403?'This key is not allowed to write.':r.status===404?'notices.json not found, or the key cannot see it.':'GitHub error '+r.status+'. Try again.');
+  return r.json();
+}
+async function read(){
+  const f=await call();
+  const bytes=Uint8Array.from(atob(f.content.replace(/\n/g,'')),c=>c.charCodeAt(0));
+  return {sha:f.sha,items:JSON.parse(new TextDecoder().decode(bytes))};
+}
+async function save(items,sha,message){
+  let s='';new TextEncoder().encode(JSON.stringify(items,null,1)).forEach(b=>s+=String.fromCharCode(b));
+  await call({method:'PUT',body:JSON.stringify({message,sha,content:btoa(s)})});
+}
+$('f').addEventListener('submit',async e=>{
+  e.preventDefault();$('pub').disabled=true;$('msg').textContent='Publishing…';
+  try{
+    const {sha,items}=await read();
+    const n={date:new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kathmandu'})};
+    ['office','title','body','link'].forEach(k=>n[k]=$(k).value.trim());
+    await save([n,...items],sha,'Publish notice');
+    $('f').reset();$('msg').textContent='Published. It appears on the notice page in about 1 to 3 minutes.';
+  }catch(err){$('msg').textContent=err.message}
+  $('pub').disabled=false;
+});
+async function showList(){
+  try{
+    const {items}=await read();$('list').textContent='';
+    items.forEach(n=>{
+      const a=document.createElement('article'),b=document.createElement('button');
+      a.textContent=n.date+' · '+n.title;b.textContent='Delete';
+      b.onclick=async()=>{
+        if(b.textContent==='Delete'){b.textContent='Tap again to confirm';return}
+        b.disabled=true;
+        try{
+          const now=await read();
+          await save(now.items.filter(x=>JSON.stringify(x)!==JSON.stringify(n)),now.sha,'Delete notice');
+          a.remove();$('msg').textContent='Deleted.';
+        }catch(err){$('msg').textContent=err.message;b.disabled=false}
+      };
+      a.append(b);$('list').append(a);
+    });
+  }catch(err){$('msg').textContent=err.message}
+}
+$('load').onclick=showList;
+</script></body></html>
